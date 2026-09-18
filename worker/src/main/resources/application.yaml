@@ -25,13 +25,3 @@ logging:
   structured:
     format:
       console: ecs
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health
-  endpoint:
-    health:
-      probes:
-        enabled: true

@@ -5,9 +5,12 @@ export default defineNuxtConfig({
   // errors), which Node's strict ESM resolver rejects in the production
   // server build (`node .output/server/index.mjs`). They must be inlined as a
   // consistent set so the bundler resolves subpaths and keeps CJS interop
-  // intact: @temporalio/common <-> @temporalio/proto share a namespace, and
-  // protobufjs's `util.pool` breaks if its @protobufjs/* helpers are left
-  // external. @grpc/grpc-js and long stay external (resolvable root imports).
+  // intact: @temporalio/common <-> @temporalio/proto share a namespace.
+  // @grpc/grpc-js stays external (resolvable root import), but `long` must be
+  // inlined together with protobufjs: protobufjs resolves Long.js through a
+  // lazy `require("long")` that esbuild can only rewrite when `long` is part
+  // of the bundle — left external it silently yields `util.Long === null` and
+  // int64 fields decode as plain numbers.
   nitro: {
     externals: {
       inline: [
@@ -17,15 +20,7 @@ export default defineNuxtConfig({
         '@temporalio/activity',
         '@temporalio/envconfig',
         'protobufjs',
-        '@protobufjs/aspromise',
-        '@protobufjs/base64',
-        '@protobufjs/codegen',
-        '@protobufjs/eventemitter',
-        '@protobufjs/fetch',
-        '@protobufjs/float',
-        '@protobufjs/path',
-        '@protobufjs/pool',
-        '@protobufjs/utf8'
+        'long'
       ]
     }
   },
