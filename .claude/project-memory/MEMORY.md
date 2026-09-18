@@ -15,3 +15,4 @@
 - [Compose healthchecks live only on the temporal service](references/compose-healthchecks.md) — temporal's gates every depends_on
 - [Casper info panel mirrors make endpoints](references/casper-info-panel-endpoints.md) — `make endpoints` owns the app URLs; up/down targets sync them into the panel
 - [make -n runs recipe lines containing $(MAKE)](references/makefile-dry-run-runs-recursive-make.md) — dry-running `dev` really launches the stack and hangs
+- [Temporal UI enrichment behaviour and limits](references/temporal-ui-enrichment-limits.md) — current details are last-write-wins per workflow task; size caps

@@ -8,8 +8,8 @@
 # it only drives the AccountApplicationWorkflow and asserts it completes with
 # status "Approved".
 #
-# Exercises workflow start, signals, a query, the KYC child workflow, activities
-# and the final result.
+# Exercises workflow start, signals, a query, the KYC child workflow, activities,
+# the Temporal UI enrichment metadata and the final result.
 #
 # Configuration via environment:
 #   TEMPORAL_ADDRESS    Temporal frontend address (default: localhost:7233)
@@ -85,12 +85,19 @@ fi
 
 # --- Drive the workflow ----------------------------------------------------
 
+# Temporal UI enrichment, mirroring what the frontend sends when it starts an application.
+STATIC_DETAILS="- **Application ID** — \`${APP_ID}\`
+- Multi-step account opening form for NovaBank
+- All form state lives in this workflow — there is no database"
+
 step "Starting workflow $WID (application $APP_ID)"
 temporal workflow start \
     --task-queue "$TASK_QUEUE" \
     --type AccountApplicationWorkflow \
     --workflow-id "$WID" \
-    --input "\"$APP_ID\""
+    --input "\"$APP_ID\"" \
+    --static-summary "NovaBank account application $APP_ID" \
+    --static-details "$STATIC_DETAILS"
 
 step "Signal submitPage1 (personal info)"
 temporal workflow signal \
@@ -115,6 +122,20 @@ if [[ -z "$KYC_STATUS" ]]; then
     fail "expected a non-empty KYC status (child workflow should have started)"
 fi
 step "Form is on page 2, KYC status: $KYC_STATUS"
+
+step "Query workflow metadata and assert the progress details track the form"
+CURRENT_DETAILS="$(temporal workflow query \
+    --workflow-id "$WID" \
+    --type __temporal_workflow_metadata \
+    -o json | jq -r '.queryResult[0].currentDetails // empty')"
+if [[ -z "$CURRENT_DETAILS" ]]; then
+    fail "expected non-empty current details in the workflow metadata"
+fi
+if [[ "$CURRENT_DETAILS" != *"- ✅ 1. Personal information"* ]]; then
+    echo "Current details:" >&2
+    echo "$CURRENT_DETAILS" >&2
+    fail "expected the progress checklist to mark page 1 as done"
+fi
 
 step "Signal submitPage2 (address)"
 temporal workflow signal \
