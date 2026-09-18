@@ -83,6 +83,37 @@ state durably.
 Search attributes: `ReviewStatus` (Keyword), `KycStatus`
 (Keyword), `ApplicantName` (Text).
 
+## Temporal UI Enrichment
+
+Workflows, activities and timers carry
+[UI enrichment](https://docs.temporal.io/develop/java/platform/enriching-ui)
+metadata, so the Temporal UI tells the story of an application
+without digging through the event history.
+
+- **Static summary / details** — set by the frontend when it
+  starts `AccountApplicationWorkflow`, and by the parent workflow
+  when it starts the `KycVerificationWorkflow` child workflow
+  (attempt number, applicant, document type). Summaries appear as
+  a column in the workflow list view.
+- **Current details** — the parent workflow calls
+  `Workflow.setCurrentDetails()` at every state transition to
+  publish a Markdown progress checklist: which form pages are
+  filled, application status, KYC status, and what the workflow is
+  waiting on. The KYC child workflow does the same around its
+  verification activity.
+- **Activity summaries** — every activity call carries an
+  `ActivityOptions` summary (account opening, reviewer
+  notification, the approved / rejected / abandoned applicant
+  emails, identity document verification), which labels the bars
+  on the Timeline.
+- **Timer summary** — the 3-minute abandonment timer carries a
+  `TimerOptions` summary.
+
+Summaries are single-line and capped at 200 bytes. Details are
+Markdown (no images, no HTML): static details are capped at 20K
+bytes, while current details have no documented cap. Activity
+summaries need Temporal UI v2.34.6+ to appear on the Timeline.
+
 ## Prerequisites
 
 - Node.js
