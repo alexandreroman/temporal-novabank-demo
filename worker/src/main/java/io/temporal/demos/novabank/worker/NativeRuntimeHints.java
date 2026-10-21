@@ -1,5 +1,8 @@
 package io.temporal.demos.novabank.worker;
 
+import com.google.protobuf.Descriptors.FieldDescriptor;
+import com.google.protobuf.Message;
+import io.temporal.api.sdk.v1.WorkflowMetadata;
 import io.temporal.demos.novabank.worker.activity.AccountApplicationActivities;
 import io.temporal.demos.novabank.worker.activity.AccountApplicationActivitiesImpl;
 import io.temporal.demos.novabank.worker.activity.KycActivities;
@@ -17,8 +20,9 @@ import org.springframework.aot.hint.TypeReference;
  * Registers proxy and reflection hints that Spring AOT cannot infer for this Temporal application.
  *
  * <p>This covers the JDK dynamic proxies Temporal builds for workflow and activity stubs at runtime,
- * the Jackson enum-naming strategy instantiated reflectively, and the workflow/activity types
- * Temporal instantiates and invokes reflectively. The Jackson payload models are registered via
+ * the Jackson enum-naming strategy instantiated reflectively, the workflow/activity types Temporal
+ * instantiates and invokes reflectively, and the protobuf messages of the built-in workflow
+ * metadata query reply. The Jackson payload models are registered via
  * {@code @RegisterReflectionForBinding} on {@link NativeConfig}.
  */
 class NativeRuntimeHints implements RuntimeHintsRegistrar {
@@ -59,6 +63,14 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
                 KycActivities.class,
                 AccountApplicationActivitiesImpl.class,
                 KycActivitiesImpl.class);
+
+        // The SDK serializes the __temporal_workflow_metadata reply (read by the Temporal UI for
+        // "current details") with protobuf's JsonFormat, which looks up the public accessors of
+        // each message and its Builder reflectively. The Temporal native-image metadata does not
+        // cover them. It is the only protobuf query reply: __stack_trace returns a plain string
+        // and the Java SDK does not implement __enhanced_stack_trace. Walking the descriptor
+        // rather than listing the nested types keeps a message type added by a future SDK covered.
+        registerProtobufMessageForReflection(hints, WorkflowMetadata.getDefaultInstance());
     }
 
     private static void registerForReflection(RuntimeHints hints, Class<?>... types) {
@@ -68,6 +80,24 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
                             type,
                             MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
                             MemberCategory.INVOKE_DECLARED_METHODS);
+        }
+    }
+
+    private static void registerProtobufMessageForReflection(RuntimeHints hints, Message message) {
+        var messageClass = message.getClass();
+        // Already registered: stops the walk on recursive or shared message types.
+        if (hints.reflection().getTypeHint(messageClass) != null) {
+            return;
+        }
+        var builder = message.newBuilderForType();
+        hints.reflection().registerType(messageClass, MemberCategory.INVOKE_PUBLIC_METHODS);
+        hints.reflection().registerType(builder.getClass(), MemberCategory.INVOKE_PUBLIC_METHODS);
+
+        for (var field : message.getDescriptorForType().getFields()) {
+            if (field.getJavaType() == FieldDescriptor.JavaType.MESSAGE) {
+                var fieldMessage = builder.newBuilderForField(field).getDefaultInstanceForType();
+                registerProtobufMessageForReflection(hints, fieldMessage);
+            }
         }
     }
 }
