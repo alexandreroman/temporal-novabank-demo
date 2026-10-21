@@ -41,14 +41,6 @@ function kycClass(status: string) {
   }
   return map[status] || 'pending'
 }
-
-function formatDate(iso: string) {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  })
-}
 </script>
 
 <template>
@@ -114,7 +106,20 @@ function formatDate(iso: string) {
                 {{ app.kycStatus }}
               </span>
             </td>
-            <td>{{ formatDate(app.startTime) }}</td>
+            <td>
+              <!-- NuxtTime falls back to the current time for an empty datetime -->
+              <NuxtTime
+                v-if="app.startTime"
+                :datetime="app.startTime"
+                locale="en-GB"
+                day="2-digit"
+                month="short"
+                year="numeric"
+                hour="2-digit"
+                minute="2-digit"
+              />
+              <template v-else>—</template>
+            </td>
             <td>
               <NuxtLink :to="`/reviews/${app.applicationId}`" class="btn btn-secondary btn-sm">
                 Review

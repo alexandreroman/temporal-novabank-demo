@@ -231,6 +231,7 @@ public class AccountApplicationWorkflowImpl implements AccountApplicationWorkflo
                 page1Data.idType(),
                 page1Data.idNumber(),
                 page1Data.dateOfBirth());
+        // Native image: registered in lambda-serialization metadata so the child starts synchronously, as on the JVM.
         latestKycPromise = Async.function(kycWorkflow::run, kycRequest);
 
         latestKycPromise.thenApply(kycResult -> {

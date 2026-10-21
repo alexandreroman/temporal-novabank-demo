@@ -9,7 +9,8 @@
 # status "Approved".
 #
 # Exercises workflow start, signals, a query, the KYC child workflow, activities,
-# the Temporal UI enrichment metadata and the final result.
+# the Temporal UI enrichment metadata, the command order recorded in the history
+# and the final result.
 #
 # Configuration via environment:
 #   TEMPORAL_ADDRESS    Temporal frontend address (default: localhost:7233)
@@ -122,6 +123,40 @@ if [[ -z "$KYC_STATUS" ]]; then
     fail "expected a non-empty KYC status (child workflow should have started)"
 fi
 step "Form is on page 2, KYC status: $KYC_STATUS"
+
+# Every worker flavor (JVM, native binary, ...) must emit the same commands in the
+# same order, or a workflow started on one cannot be replayed on another: replay
+# fails with a NonDeterministicError (TMPRL1100). After submitPage1 the JVM
+# reference order is: upsert KycStatus, start the KYC child, upsert ApplicantName.
+# The check anchors on the child start rather than on the signal, so it holds even
+# when the signal lands in the very first workflow task.
+step "Assert the KYC child start directly follows its KycStatus upsert in the history"
+has_kyc_child_start() {
+    temporal workflow show --workflow-id "$WID" -o json \
+        | jq -e 'any(.events[]; .eventType == "EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED")'
+}
+if ! wait_for 15 has_kyc_child_start; then
+    fail "expected the KYC child workflow start in the history after submitPage1"
+fi
+HISTORY_OUT="$(temporal workflow show --workflow-id "$WID" -o json)"
+EVENT_BEFORE_KYC_CHILD="$(echo "$HISTORY_OUT" | jq -c '
+    .events as $events
+    | ($events | map(.eventType) | index("EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED")) as $child
+    | $events[$child - 1]
+    | {
+        eventId,
+        eventType,
+        searchAttributes: (.upsertWorkflowSearchAttributesEventAttributes.searchAttributes.indexedFields // {} | keys)
+    }')"
+if ! echo "$EVENT_BEFORE_KYC_CHILD" | jq -e '
+        .eventType == "EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES"
+        and (.searchAttributes | index("KycStatus") != null)' >/dev/null; then
+    echo "Event recorded right before the KYC child start:" >&2
+    echo "$EVENT_BEFORE_KYC_CHILD" >&2
+    echo "History (eventId eventType):" >&2
+    echo "$HISTORY_OUT" | jq -r '.events[] | "\(.eventId) \(.eventType)"' >&2
+    fail "the KYC child start must directly follow its KycStatus upsert: native and JVM workers emit different command orders (see the comment above this step)"
+fi
 
 step "Query workflow metadata and assert the progress details track the form"
 CURRENT_DETAILS="$(temporal workflow query \
