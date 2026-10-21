@@ -11,6 +11,8 @@ import io.temporal.demos.novabank.worker.workflow.AccountApplicationWorkflow;
 import io.temporal.demos.novabank.worker.workflow.AccountApplicationWorkflowImpl;
 import io.temporal.demos.novabank.worker.workflow.KycVerificationWorkflow;
 import io.temporal.demos.novabank.worker.workflow.KycVerificationWorkflowImpl;
+import java.util.HashSet;
+import java.util.Set;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
@@ -24,6 +26,10 @@ import org.springframework.aot.hint.TypeReference;
  * instantiates and invokes reflectively, and the protobuf messages of the built-in workflow
  * metadata query reply. The Jackson payload models are registered via
  * {@code @RegisterReflectionForBinding} on {@link NativeConfig}.
+ *
+ * <p>Lambda serialization for {@code Async.function} is registered in the static
+ * {@code META-INF/native-image/io.temporal.demos.novabank/novabank-worker-lambda-serialization/reachability-metadata.json}
+ * instead, because Spring's {@code LambdaHint} cannot be marked serializable.
  */
 class NativeRuntimeHints implements RuntimeHintsRegistrar {
     @Override
@@ -69,7 +75,8 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
         // each message and its Builder reflectively. The Temporal native-image metadata does not
         // cover them. It is the only protobuf query reply: __stack_trace returns a plain string
         // and the Java SDK does not implement __enhanced_stack_trace. Walking the descriptor
-        // rather than listing the nested types keeps a message type added by a future SDK covered.
+        // rather than listing the nested types covers a message type added by a future SDK, but
+        // not enum types (the reply has no enum fields today).
         registerProtobufMessageForReflection(hints, WorkflowMetadata.getDefaultInstance());
     }
 
@@ -84,9 +91,14 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
     }
 
     private static void registerProtobufMessageForReflection(RuntimeHints hints, Message message) {
+        registerProtobufMessageForReflection(hints, message, new HashSet<>());
+    }
+
+    private static void registerProtobufMessageForReflection(
+            RuntimeHints hints, Message message, Set<Class<?>> visited) {
         var messageClass = message.getClass();
-        // Already registered: stops the walk on recursive or shared message types.
-        if (hints.reflection().getTypeHint(messageClass) != null) {
+        // Already visited: stops the walk on recursive or shared message types.
+        if (!visited.add(messageClass)) {
             return;
         }
         var builder = message.newBuilderForType();
@@ -96,7 +108,7 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
         for (var field : message.getDescriptorForType().getFields()) {
             if (field.getJavaType() == FieldDescriptor.JavaType.MESSAGE) {
                 var fieldMessage = builder.newBuilderForField(field).getDefaultInstanceForType();
-                registerProtobufMessageForReflection(hints, fieldMessage);
+                registerProtobufMessageForReflection(hints, fieldMessage, visited);
             }
         }
     }

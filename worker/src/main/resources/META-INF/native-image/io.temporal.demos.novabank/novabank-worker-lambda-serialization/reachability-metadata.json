@@ -1,0 +1,14 @@
+{
+  "serialization": [
+    {
+      "type": {
+        "lambda": {
+          "declaringClass": "io.temporal.demos.novabank.worker.workflow.AccountApplicationWorkflowImpl",
+          "interfaces": [
+            "io.temporal.workflow.Functions$Func1"
+          ]
+        }
+      }
+    }
+  ]
+}
